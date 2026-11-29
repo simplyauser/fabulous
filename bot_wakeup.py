@@ -308,17 +308,27 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
         timestamp=datetime.utcnow(),
     )
 
+    now = datetime.now(timezone.utc)
+
     if not entries:
         e.description = "Aucune sanction enregistrée."
     else:
         lines = []
         for i, s in enumerate(entries, 1):
-            admin = interaction.guild.get_member(s["par"])
-            admin_str = admin.mention if admin else f"<@{s['par']}>"
-            date_str  = s["le"].strftime("%d/%m/%Y %H:%M")
-            raison_str = s.get("raison", "aucune raison")
-            lines.append(f"**#{i}** · {s['durée']} · {raison_str} · par {admin_str} · le {date_str}")
-        e.description = "\n".join(lines)
+            debut  = s["le"].strftime("%d/%m/%Y à %H:%M")
+            fin    = s["fin"].strftime("%d/%m/%Y à %H:%M")
+            active = now < s["fin"]
+            statut = "🔴 en cours" if active else "✅ terminée"
+            raison = s.get("raison", "aucune raison")
+            lines.append(
+                f"**Sanction {i}**\n"
+                f"Durée   {s['durée']}\n"
+                f"Raison  {raison}\n"
+                f"Début   {debut}\n"
+                f"Fin     {fin}\n"
+                f"Statut  {statut}"
+            )
+        e.description = "\n\n".join(lines)
         e.set_footer(text=f"{len(entries)} sanction(s) au total")
 
     await interaction.response.send_message(embed=e)
