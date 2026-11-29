@@ -64,12 +64,16 @@ def charger():
         fin = parse_dt(iso)
         if fin > now:
             punitions[int(uid_str)] = fin
+            print(f"[charger] puni rechargé : {uid_str} jusqu'à {fin}")
+        else:
+            print(f"[charger] puni expiré ignoré : {uid_str} (fin={fin})")
 
     for uid_str, entries in data.get("historique", {}).items():
         historique[int(uid_str)] = [
             {**s, "fin": parse_dt(s["fin"]), "le": parse_dt(s["le"])}
             for s in entries
         ]
+    print(f"[charger] {len(punitions)} punition(s) active(s), {sum(len(v) for v in historique.values())} entrée(s) historique")
 
 DUREES = {
     "5 minutes":  timedelta(minutes=5),
