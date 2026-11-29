@@ -54,14 +54,20 @@ def charger():
 
     now = datetime.now(timezone.utc)
 
+    def parse_dt(iso: str) -> datetime:
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+
     for uid_str, iso in data.get("punitions", {}).items():
-        fin = datetime.fromisoformat(iso)
-        if fin > now:   # on ignore les punitions déjà expirées
+        fin = parse_dt(iso)
+        if fin > now:
             punitions[int(uid_str)] = fin
 
     for uid_str, entries in data.get("historique", {}).items():
         historique[int(uid_str)] = [
-            {**s, "fin": datetime.fromisoformat(s["fin"]), "le": datetime.fromisoformat(s["le"])}
+            {**s, "fin": parse_dt(s["fin"]), "le": parse_dt(s["le"])}
             for s in entries
         ]
 
@@ -368,9 +374,12 @@ async def unpunition(interaction: discord.Interaction, user: discord.Member):
     # Marquer la dernière sanction active comme levée manuellement
     now = datetime.now(timezone.utc)
     for s in reversed(historique.get(user.id, [])):
-        if s["fin"] > now:
-            s["fin"]    = now
-            s["levée"]  = True
+        fin = s["fin"]
+        if fin.tzinfo is None:
+            fin = fin.replace(tzinfo=timezone.utc)
+        if not s.get("levée", False) and fin > now:
+            s["fin"]   = now
+            s["levée"] = True
             break
 
     sauvegarder()
