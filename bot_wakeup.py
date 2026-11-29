@@ -432,7 +432,7 @@ async def clear_sanction(interaction: discord.Interaction, user: discord.Member)
     sauvegarder()
 
     await interaction.response.send_message(
-        f"🗑️ {nb} sanction(s) de {user.mention} effacée(s).", ephemeral=True
+        f"🗑️ {nb} sanction(s) de {user.mention} effacée(s).", ephemeral=False
     )
 
 
