@@ -237,9 +237,9 @@ async def mp(interaction: discord.Interaction, user: discord.Member, message: st
 # ─── /punition ────────────────────────────────────────────────────────────────
 
 @tree.command(name="punition", description="Punir un membre (admin uniquement)", guild=discord.Object(id=GUILD_ID))
-@app_commands.describe(user="Le membre à punir", duree="Durée de la punition")
+@app_commands.describe(user="Le membre à punir", duree="Durée de la punition", raison="Raison de la punition")
 @app_commands.autocomplete(duree=autocomplete_duree)
-async def punition(interaction: discord.Interaction, user: discord.Member, duree: str):
+async def punition(interaction: discord.Interaction, user: discord.Member, duree: str, raison: str):
     # Silencieux si pas le bon admin
     if interaction.user.id != ADMIN_ID:
         return
@@ -260,23 +260,24 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
 
     # Enregistrement dans l'historique
     historique.setdefault(user.id, []).append({
-        "durée": duree,
-        "fin":   fin,
-        "par":   interaction.user.id,
-        "le":    datetime.now(timezone.utc),
+        "durée":  duree,
+        "raison": raison,
+        "fin":    fin,
+        "par":    interaction.user.id,
+        "le":     datetime.now(timezone.utc),
     })
     sauvegarder()
 
     # MP à la cible
     try:
         await user.send(
-            f"Vous avez été puni du bot **Fabulous** pour **{duree}** abuse plus jamais du bot."
+            f"Vous avez été **puni** du bot Fabulous pour **{duree}** {raison}."
         )
     except discord.Forbidden:
         pass
 
     await interaction.response.send_message(
-        f"✅ {user.mention} est puni pour **{duree}**.", ephemeral=False
+        f"✅ {user.mention} est puni pour **{duree}** · {raison}", ephemeral=False
     )
 
     # Log
@@ -287,6 +288,7 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
         e.add_field(name="Admin",  value=interaction.user.mention, inline=False)
         e.add_field(name="Cible",  value=user.mention,             inline=False)
         e.add_field(name="Durée",  value=duree,                    inline=False)
+        e.add_field(name="Raison", value=raison,                   inline=False)
         await log_ch.send(embed=e)
 
 
@@ -314,7 +316,8 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
             admin = interaction.guild.get_member(s["par"])
             admin_str = admin.mention if admin else f"<@{s['par']}>"
             date_str  = s["le"].strftime("%d/%m/%Y %H:%M")
-            lines.append(f"**#{i}** · {s['durée']} · par {admin_str} · le {date_str}")
+            raison_str = s.get("raison", "aucune raison")
+            lines.append(f"**#{i}** · {s['durée']} · {raison_str} · par {admin_str} · le {date_str}")
         e.description = "\n".join(lines)
         e.set_footer(text=f"{len(entries)} sanction(s) au total")
 
