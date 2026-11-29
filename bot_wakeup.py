@@ -4,15 +4,70 @@ import random
 import discord
 from discord import app_commands
 from discord.ext import commands
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-GUILD_ID    = 1553891726710677554
-LOG_CH_ID   = 1574899155581542572
-CONCURRENCY = 5
+GUILD_ID       = 1553891726710677554
+LOG_CH_ID      = 1574899155581542572
+CONCURRENCY    = 5
+ADMIN_ID       = 1348347939474374786   # seul autorisé à /punition
 
 intents = discord.Intents.all()
 bot = commands.Bot(command_prefix="=", intents=intents, help_command=None)
 tree = bot.tree
+
+# { user_id: datetime (UTC) jusqu'à quand il est puni }
+punitions: dict[int, datetime] = {}
+# { user_id: [ {"durée": str, "fin": datetime, "par": int, "le": datetime} ] }
+historique: dict[int, list[dict]] = {}
+
+DUREES = {
+    "5 minutes":  timedelta(minutes=5),
+    "30 minutes": timedelta(minutes=30),
+    "1 heure":    timedelta(hours=1),
+    "6 heures":   timedelta(hours=6),
+    "1 jour":     timedelta(days=1),
+    "1 semaine":  timedelta(weeks=1),
+    "1 mois":     timedelta(days=30),
+}
+
+
+def est_puni(user_id: int) -> datetime | None:
+    """Retourne la fin de punition si toujours actif, sinon None."""
+    fin = punitions.get(user_id)
+    if fin and datetime.now(timezone.utc) < fin:
+        return fin
+    # expirée : on nettoie
+    if fin:
+        del punitions[user_id]
+    return None
+
+
+def fmt_fin(fin: datetime) -> str:
+    delta = fin - datetime.now(timezone.utc)
+    total = int(delta.total_seconds())
+    if total < 60:
+        return f"{total} secondes"
+    if total < 3600:
+        return f"{total // 60} minutes"
+    if total < 86400:
+        return f"{total // 3600} heures"
+    return f"{total // 86400} jours"
+
+
+# ─── Choix de durée pour l'autocomplete ───────────────────────────────────────
+
+async def autocomplete_duree(
+    interaction: discord.Interaction,
+    current: str,
+) -> list[app_commands.Choice[str]]:
+    return [
+        app_commands.Choice(name=k, value=k)
+        for k in DUREES
+        if current.lower() in k.lower()
+    ]
+
+
+# ─── EVENTS ───────────────────────────────────────────────────────────────────
 
 @bot.event
 async def on_ready():
@@ -21,15 +76,28 @@ async def on_ready():
     await tree.sync(guild=guild)
     print(f"Connecté : {bot.user}")
 
+
 @bot.event
 async def on_guild_join(guild):
     if guild.id != GUILD_ID:
         await guild.leave()
 
+
+# ─── /wakeup ─────────────────────────────────────────────────────────────────
+
 @tree.command(name="wakeup", description="Wakeup un membre", guild=discord.Object(id=GUILD_ID))
 @app_commands.describe(user="Le membre à wakeup", message="Message personnalisé (optionnel)")
 async def wakeup(interaction: discord.Interaction, user: discord.Member, message: str = None):
     if interaction.guild_id != GUILD_ID:
+        return
+
+    # Vérification punition
+    fin = est_puni(interaction.user.id)
+    if fin:
+        await interaction.response.send_message(
+            f"Vous êtes punis pendant **{fmt_fin(fin)}**, vous ne pouvez donc plus faire de commande force sah.",
+            ephemeral=False,
+        )
         return
 
     await interaction.response.send_message("Wakeup lancé.", ephemeral=True)
@@ -88,10 +156,21 @@ async def wakeup(interaction: discord.Interaction, user: discord.Member, message
     asyncio.create_task(spam_vocal())
 
 
+# ─── /mp ──────────────────────────────────────────────────────────────────────
+
 @tree.command(name="mp", description="Envoyer un MP anonyme à un membre", guild=discord.Object(id=GUILD_ID))
 @app_commands.describe(user="Le membre", message="Le message à envoyer")
 async def mp(interaction: discord.Interaction, user: discord.Member, message: str):
     if interaction.guild_id != GUILD_ID:
+        return
+
+    # Vérification punition
+    fin = est_puni(interaction.user.id)
+    if fin:
+        await interaction.response.send_message(
+            f"Vous êtes punis pendant **{fmt_fin(fin)}**, vous ne pouvez donc plus faire de commande force sah.",
+            ephemeral=False,
+        )
         return
 
     try:
@@ -109,5 +188,94 @@ async def mp(interaction: discord.Interaction, user: discord.Member, message: st
         e.add_field(name="Cible",   value=user.mention,             inline=False)
         e.add_field(name="Message", value=message,                  inline=False)
         await log_ch.send(embed=e)
+
+
+# ─── /punition ────────────────────────────────────────────────────────────────
+
+@tree.command(name="punition", description="Punir un membre (admin uniquement)", guild=discord.Object(id=GUILD_ID))
+@app_commands.describe(user="Le membre à punir", duree="Durée de la punition")
+@app_commands.autocomplete(duree=autocomplete_duree)
+async def punition(interaction: discord.Interaction, user: discord.Member, duree: str):
+    # Silencieux si pas le bon admin
+    if interaction.user.id != ADMIN_ID:
+        return
+
+    if interaction.guild_id != GUILD_ID:
+        return
+
+    if duree not in DUREES:
+        await interaction.response.send_message(
+            "Durée invalide. Choisissez parmi les options proposées.", ephemeral=True
+        )
+        return
+
+    delta = DUREES[duree]
+    fin   = datetime.now(timezone.utc) + delta
+
+    punitions[user.id] = fin
+
+    # Enregistrement dans l'historique
+    historique.setdefault(user.id, []).append({
+        "durée": duree,
+        "fin":   fin,
+        "par":   interaction.user.id,
+        "le":    datetime.now(timezone.utc),
+    })
+
+    # MP à la cible
+    try:
+        await user.send(
+            f"Vous avez été puni du bot **Fabulous** pour **{duree}** abuse plus jamais du bot."
+        )
+    except discord.Forbidden:
+        pass
+
+    await interaction.response.send_message(
+        f"✅ {user.mention} est puni pour **{duree}**.", ephemeral=True
+    )
+
+    # Log
+    log_ch = interaction.guild.get_channel(LOG_CH_ID)
+    if log_ch:
+        e = discord.Embed(color=0xFF0000, timestamp=datetime.utcnow())
+        e.title = "🔨 Punition infligée"
+        e.add_field(name="Admin",  value=interaction.user.mention, inline=False)
+        e.add_field(name="Cible",  value=user.mention,             inline=False)
+        e.add_field(name="Durée",  value=duree,                    inline=False)
+        await log_ch.send(embed=e)
+
+
+# ─── /sanction ────────────────────────────────────────────────────────────────
+
+@tree.command(name="sanction", description="Voir l'historique des punitions d'un membre", guild=discord.Object(id=GUILD_ID))
+@app_commands.describe(user="Le membre dont voir les sanctions")
+async def sanction(interaction: discord.Interaction, user: discord.Member):
+    if interaction.guild_id != GUILD_ID:
+        return
+
+    entries = historique.get(user.id, [])
+
+    e = discord.Embed(
+        title=f"📋 Sanctions de {user.display_name}",
+        color=0xFF6B00,
+        timestamp=datetime.utcnow(),
+    )
+
+    if not entries:
+        e.description = "Aucune sanction enregistrée."
+    else:
+        for i, s in enumerate(entries, 1):
+            admin = interaction.guild.get_member(s["par"])
+            admin_str = admin.mention if admin else f"<@{s['par']}>"
+            date_str  = s["le"].strftime("%d/%m/%Y %H:%M UTC")
+            e.add_field(
+                name=f"Sanction #{i} — {s['durée']}",
+                value=f"**Par :** {admin_str}\n**Le :** {date_str}",
+                inline=False,
+            )
+        e.set_footer(text=f"{len(entries)} sanction(s) au total")
+
+    await interaction.response.send_message(embed=e)
+
 
 bot.run(os.environ["TOKEN"])
