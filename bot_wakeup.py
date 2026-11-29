@@ -271,7 +271,7 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
     # MP à la cible
     try:
         await user.send(
-            f"Vous avez été **puni** du bot Fabulous pour **{duree}** {raison}."
+            f"Vous avez été **puni** du bot Fabulous pour **{duree}** `{raison}` force sah la honte."
         )
     except discord.Forbidden:
         pass
