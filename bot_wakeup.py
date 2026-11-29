@@ -1,6 +1,7 @@
 import os
 import asyncio
 import random
+import json
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -10,6 +11,7 @@ GUILD_ID       = 1553891726710677554
 LOG_CH_ID      = 1574899155581542572
 CONCURRENCY    = 5
 ADMIN_ID       = 1348347939474374786   # seul autorisé à /punition
+DATA_FILE      = "data.json"
 
 intents = discord.Intents.all()
 bot = commands.Bot(command_prefix="=", intents=intents, help_command=None)
@@ -17,8 +19,48 @@ tree = bot.tree
 
 # { user_id: datetime (UTC) jusqu'à quand il est puni }
 punitions: dict[int, datetime] = {}
-# { user_id: [ {"durée": str, "fin": datetime, "par": int, "le": datetime} ] }
+# { user_id: [ {"durée": str, "fin": str (ISO), "par": int, "le": str (ISO)} ] }
 historique: dict[int, list[dict]] = {}
+
+
+# ─── Persistance JSON ─────────────────────────────────────────────────────────
+
+def sauvegarder():
+    data = {
+        "punitions": {
+            str(uid): fin.isoformat()
+            for uid, fin in punitions.items()
+        },
+        "historique": {
+            str(uid): [
+                {**s, "fin": s["fin"].isoformat(), "le": s["le"].isoformat()}
+                for s in entries
+            ]
+            for uid, entries in historique.items()
+        },
+    }
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def charger():
+    if not os.path.exists(DATA_FILE):
+        return
+    with open(DATA_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    now = datetime.now(timezone.utc)
+
+    for uid_str, iso in data.get("punitions", {}).items():
+        fin = datetime.fromisoformat(iso)
+        if fin > now:   # on ignore les punitions déjà expirées
+            punitions[int(uid_str)] = fin
+
+    for uid_str, entries in data.get("historique", {}).items():
+        historique[int(uid_str)] = [
+            {**s, "fin": datetime.fromisoformat(s["fin"]), "le": datetime.fromisoformat(s["le"])}
+            for s in entries
+        ]
 
 DUREES = {
     "5 minutes":  timedelta(minutes=5),
@@ -39,6 +81,7 @@ def est_puni(user_id: int) -> datetime | None:
     # expirée : on nettoie
     if fin:
         del punitions[user_id]
+        sauvegarder()
     return None
 
 
@@ -71,10 +114,11 @@ async def autocomplete_duree(
 
 @bot.event
 async def on_ready():
+    charger()
     guild = discord.Object(id=GUILD_ID)
     tree.copy_global_to(guild=guild)
     await tree.sync(guild=guild)
-    print(f"Connecté : {bot.user}")
+    print(f"Connecté : {bot.user} ({len(punitions)} punition(s) active(s) rechargée(s))")
 
 
 @bot.event
@@ -221,6 +265,7 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
         "par":   interaction.user.id,
         "le":    datetime.now(timezone.utc),
     })
+    sauvegarder()
 
     # MP à la cible
     try:
