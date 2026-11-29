@@ -6,6 +6,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+PARIS = ZoneInfo("Europe/Paris")
 
 GUILD_ID       = 1553891726710677554
 LOG_CH_ID      = 1574899155581542572
@@ -152,7 +155,7 @@ async def wakeup(interaction: discord.Interaction, user: discord.Member, message
 
     log_ch = interaction.guild.get_channel(LOG_CH_ID)
     if log_ch:
-        e = discord.Embed(color=0xFAA61A, timestamp=datetime.utcnow())
+        e = discord.Embed(color=0xFAA61A, timestamp=datetime.now(PARIS))
         e.title = "🔔 Wakeup utilisé"
         e.add_field(name="Auteur", value=interaction.user.mention, inline=False)
         e.add_field(name="Cible",  value=user.mention,             inline=False)
@@ -226,7 +229,7 @@ async def mp(interaction: discord.Interaction, user: discord.Member, message: st
 
     log_ch = interaction.guild.get_channel(LOG_CH_ID)
     if log_ch:
-        e = discord.Embed(color=0x7289DA, timestamp=datetime.utcnow())
+        e = discord.Embed(color=0x7289DA, timestamp=datetime.now(PARIS))
         e.title = "✉️ MP envoyé"
         e.add_field(name="Auteur",  value=interaction.user.mention, inline=False)
         e.add_field(name="Cible",   value=user.mention,             inline=False)
@@ -283,7 +286,7 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
     # Log
     log_ch = interaction.guild.get_channel(LOG_CH_ID)
     if log_ch:
-        e = discord.Embed(color=0xFF0000, timestamp=datetime.utcnow())
+        e = discord.Embed(color=0xFF0000, timestamp=datetime.now(PARIS))
         e.title = "🔨 Punition infligée"
         e.add_field(name="Admin",  value=interaction.user.mention, inline=False)
         e.add_field(name="Cible",  value=user.mention,             inline=False)
@@ -305,7 +308,7 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
     e = discord.Embed(
         title=f"📋 Sanctions de {user.display_name}",
         color=0xFF6B00,
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(PARIS),
     )
 
     now = datetime.now(timezone.utc)
@@ -315,17 +318,25 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
     else:
         lines = []
         for i, s in enumerate(entries, 1):
-            debut  = s["le"].strftime("%d/%m/%Y à %H:%M")
-            fin    = s["fin"].strftime("%d/%m/%Y à %H:%M")
-            active = now < s["fin"]
-            statut = "🔴 en cours" if active else "✅ terminée"
+            ts_debut = int(s["le"].timestamp())
+            ts_fin   = int(s["fin"].timestamp())
+            levee    = s.get("levée", False)
+            active   = not levee and now < s["fin"]
+
+            if active:
+                statut = "🔴 en cours"
+            elif levee:
+                statut = "🟡 levée manuellement"
+            else:
+                statut = "✅ terminée"
+
             raison = s.get("raison", "aucune raison")
             lines.append(
                 f"**Sanction {i}**\n"
                 f"Durée   {s['durée']}\n"
                 f"Raison  {raison}\n"
-                f"Début   {debut}\n"
-                f"Fin     {fin}\n"
+                f"Début   <t:{ts_debut}:f>\n"
+                f"Fin     <t:{ts_fin}:f>\n"
                 f"Statut  {statut}"
             )
         e.description = "\n\n".join(lines)
@@ -353,6 +364,15 @@ async def unpunition(interaction: discord.Interaction, user: discord.Member):
         return
 
     del punitions[user.id]
+
+    # Marquer la dernière sanction active comme levée manuellement
+    now = datetime.now(timezone.utc)
+    for s in reversed(historique.get(user.id, [])):
+        if s["fin"] > now:
+            s["fin"]    = now
+            s["levée"]  = True
+            break
+
     sauvegarder()
 
     # MP à la cible
@@ -370,7 +390,7 @@ async def unpunition(interaction: discord.Interaction, user: discord.Member):
     # Log
     log_ch = interaction.guild.get_channel(LOG_CH_ID)
     if log_ch:
-        e = discord.Embed(color=0x57F287, timestamp=datetime.utcnow())
+        e = discord.Embed(color=0x57F287, timestamp=datetime.now(PARIS))
         e.title = "✅ Punition levée"
         e.add_field(name="Admin", value=interaction.user.mention, inline=False)
         e.add_field(name="Cible", value=user.mention,             inline=False)
