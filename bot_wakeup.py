@@ -410,4 +410,30 @@ async def unpunition(interaction: discord.Interaction, user: discord.Member):
         await log_ch.send(embed=e)
 
 
+# ─── /clear-sanction ──────────────────────────────────────────────────────────
+
+@tree.command(name="clear-sanction", description="Effacer toutes les sanctions d'un membre (admin uniquement)", guild=discord.Object(id=GUILD_ID))
+@app_commands.describe(user="Le membre dont effacer les sanctions")
+async def clear_sanction(interaction: discord.Interaction, user: discord.Member):
+    if interaction.user.id != ADMIN_ID:
+        return
+
+    if interaction.guild_id != GUILD_ID:
+        return
+
+    nb = len(historique.get(user.id, []))
+    if nb == 0:
+        await interaction.response.send_message(
+            f"{user.mention} n'a aucune sanction enregistrée.", ephemeral=True
+        )
+        return
+
+    historique.pop(user.id, None)
+    sauvegarder()
+
+    await interaction.response.send_message(
+        f"🗑️ {nb} sanction(s) de {user.mention} effacée(s).", ephemeral=True
+    )
+
+
 bot.run(os.environ["TOKEN"])
