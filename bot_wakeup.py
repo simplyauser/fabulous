@@ -231,7 +231,7 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
         pass
 
     await interaction.response.send_message(
-        f"✅ {user.mention} est puni pour **{duree}**.", ephemeral=True
+        f"✅ {user.mention} est puni pour **{duree}**.", ephemeral=False
     )
 
     # Log
@@ -264,15 +264,13 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
     if not entries:
         e.description = "Aucune sanction enregistrée."
     else:
+        lines = []
         for i, s in enumerate(entries, 1):
             admin = interaction.guild.get_member(s["par"])
             admin_str = admin.mention if admin else f"<@{s['par']}>"
-            date_str  = s["le"].strftime("%d/%m/%Y %H:%M UTC")
-            e.add_field(
-                name=f"Sanction #{i} — {s['durée']}",
-                value=f"**Par :** {admin_str}\n**Le :** {date_str}",
-                inline=False,
-            )
+            date_str  = s["le"].strftime("%d/%m/%Y %H:%M")
+            lines.append(f"**#{i}** · {s['durée']} · par {admin_str} · le {date_str}")
+        e.description = "\n".join(lines)
         e.set_footer(text=f"{len(entries)} sanction(s) au total")
 
     await interaction.response.send_message(embed=e)
