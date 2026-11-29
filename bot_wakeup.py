@@ -324,4 +324,47 @@ async def sanction(interaction: discord.Interaction, user: discord.Member):
     await interaction.response.send_message(embed=e)
 
 
+# ─── /unpunition ──────────────────────────────────────────────────────────────
+
+@tree.command(name="unpunition", description="Enlever la punition d'un membre (admin uniquement)", guild=discord.Object(id=GUILD_ID))
+@app_commands.describe(user="Le membre à dépunir")
+async def unpunition(interaction: discord.Interaction, user: discord.Member):
+    # Silencieux si pas le bon admin
+    if interaction.user.id != ADMIN_ID:
+        return
+
+    if interaction.guild_id != GUILD_ID:
+        return
+
+    if user.id not in punitions:
+        await interaction.response.send_message(
+            f"{user.mention} n'est pas puni actuellement.", ephemeral=True
+        )
+        return
+
+    del punitions[user.id]
+    sauvegarder()
+
+    # MP à la cible
+    try:
+        await user.send(
+            "Vous pouvez de nouveau utiliser le bot **Fabulous** ceci est la fin de votre punition."
+        )
+    except discord.Forbidden:
+        pass
+
+    await interaction.response.send_message(
+        f"✅ La punition de {user.mention} a été levée.", ephemeral=False
+    )
+
+    # Log
+    log_ch = interaction.guild.get_channel(LOG_CH_ID)
+    if log_ch:
+        e = discord.Embed(color=0x57F287, timestamp=datetime.utcnow())
+        e.title = "✅ Punition levée"
+        e.add_field(name="Admin", value=interaction.user.mention, inline=False)
+        e.add_field(name="Cible", value=user.mention,             inline=False)
+        await log_ch.send(embed=e)
+
+
 bot.run(os.environ["TOKEN"])
