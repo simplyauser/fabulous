@@ -24,6 +24,8 @@ tree = bot.tree
 punitions: dict[int, datetime] = {}
 # { user_id: [ {"durée": str, "fin": str (ISO), "par": int, "le": str (ISO)} ] }
 historique: dict[int, list[dict]] = {}
+# { user_id: asyncio.Event } — stop event des wakeups actifs
+wakeup_stops: dict[int, asyncio.Event] = {}
 
 
 # ─── Persistance JSON ─────────────────────────────────────────────────────────
@@ -160,7 +162,6 @@ async def wakeup(interaction: discord.Interaction, user: discord.Member, message
     await interaction.response.send_message("Wakeup lancé.", ephemeral=True)
 
     msg = message if message else f"Réveille-toi ! C'est {interaction.user.mention} qui te l'ordonne."
-    vcs = list(interaction.guild.voice_channels)
     dm  = await user.create_dm()
 
     log_ch = interaction.guild.get_channel(LOG_CH_ID)
@@ -175,6 +176,7 @@ async def wakeup(interaction: discord.Interaction, user: discord.Member, message
         await log_ch.send(embed=e)
 
     stop = asyncio.Event()
+    wakeup_stops[user.id] = stop  # enregistre le stop event pour cette cible
 
     async def send_one():
         while not stop.is_set():
@@ -192,25 +194,11 @@ async def wakeup(interaction: discord.Interaction, user: discord.Member, message
         tasks = [asyncio.create_task(send_one()) for _ in range(CONCURRENCY)]
         await asyncio.sleep(30)
         stop.set()
+        wakeup_stops.pop(user.id, None)  # nettoie après expiration naturelle
         for t in tasks:
             t.cancel()
 
-    async def spam_vocal():
-        end = asyncio.get_event_loop().time() + 30
-        while asyncio.get_event_loop().time() < end:
-            if user.voice and vcs:
-                try:
-                    await user.move_to(random.choice(vcs))
-                except Exception:
-                    pass
-            await asyncio.sleep(0.3)
-        try:
-            await user.move_to(None)
-        except Exception:
-            pass
-
     asyncio.create_task(spam_mp())
-    asyncio.create_task(spam_vocal())
 
 
 # ─── /mp ──────────────────────────────────────────────────────────────────────
@@ -270,6 +258,11 @@ async def punition(interaction: discord.Interaction, user: discord.Member, duree
     fin   = datetime.now(timezone.utc) + delta
 
     punitions[user.id] = fin
+
+    # Annuler les wakeups en cours sur cette cible
+    stop_ev = wakeup_stops.pop(user.id, None)
+    if stop_ev:
+        stop_ev.set()
 
     # Enregistrement dans l'historique
     historique.setdefault(user.id, []).append({
